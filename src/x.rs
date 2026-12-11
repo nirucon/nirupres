@@ -978,7 +978,21 @@ impl X {
         }
     }
 
-    pub fn has_pending(&self) -> bool {
+    /// Whether an event is waiting. x11rb reads events into its own queue
+    /// while it waits for a reply (drawing, properties), and the socket then
+    /// has nothing to read: polling the socket alone would sleep with a
+    /// click or key already received, until the next event woke the loop.
+    pub fn has_pending(&mut self) -> bool {
+        while self.pending.is_empty() {
+            match self.c.poll_for_event() {
+                Ok(Some(ev)) => {
+                    if let Some(e) = self.translate(ev) {
+                        self.pending.push_back(e);
+                    }
+                }
+                _ => break,
+            }
+        }
         !self.pending.is_empty()
     }
 

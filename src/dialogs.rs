@@ -95,6 +95,12 @@ pub struct Dialog {
     list_rect: Rect,
     list_row_h: i32,
     grid_room: i32,
+    /// The grid as last drawn: visible area, row pitch and columns, for
+    /// keyboard selection and scrolling.
+    grid_rect: Rect,
+    grid_row_h: i32,
+    grid_cols: i32,
+    grid_n: usize,
     parent: Option<Box<Dialog>>,
     pub fields: Vec<u8>,
 }
@@ -119,6 +125,10 @@ impl Dialog {
             list_rect: Rect::default(),
             list_row_h: 28,
             grid_room: 0,
+            grid_rect: Rect::default(),
+            grid_row_h: 0,
+            grid_cols: 1,
+            grid_n: 0,
             parent: None,
             fields: Vec::new(),
         }
@@ -255,7 +265,13 @@ fn get(e: &Editor, n: u8) -> String {
 
 fn build(e: &mut Editor, kind: Kind) -> Dialog {
     match kind {
-        Kind::LayoutPicker => Dialog::new(Kind::LayoutPicker, "Choose layout", 780),
+        Kind::LayoutPicker => {
+            let mut d = Dialog::new(Kind::LayoutPicker, "Choose layout", 780);
+            // Known before the first frame, so keys typed at once act.
+            d.grid_n = LAYOUTS.len();
+            d.grid_cols = 4;
+            d
+        }
         Kind::DeckSettings => {
             let mut d = Dialog::new(Kind::DeckSettings, "Deck settings", 520);
             let fams = crate::fonts::db().families();
@@ -331,7 +347,13 @@ fn build(e: &mut Editor, kind: Kind) -> Dialog {
             d.combo(0, labels, cur);
             d
         }
-        Kind::Overview => Dialog::new(Kind::Overview, "Presentation overview", 1000),
+        Kind::Overview => {
+            let mut d = Dialog::new(Kind::Overview, "Presentation overview", 1000);
+            d.sel = e.cur;
+            d.grid_n = e.slides().len();
+            d.grid_cols = 4;
+            d
+        }
         Kind::Health(issues) => {
             let mut d = Dialog::new(Kind::Health(issues.clone()), "Deck Health", 760);
             d.items = issues
@@ -1291,6 +1313,49 @@ pub fn key(e: &mut Editor, x: &mut X, sym: u32, state: u16, ch: Option<char>) ->
         e.dirty_draw = true;
         return Request::None;
     }
+    let grid_kind = matches!(kind, Some(Kind::LayoutPicker) | Some(Kind::Overview));
+    if grid_kind
+        && matches!(
+            sym,
+            K_LEFT | K_RIGHT | K_UP | K_DOWN | K_PRIOR | K_NEXT | K_HOME | K_END
+        )
+    {
+        if let Some(d) = e.dialog.as_mut() {
+            let n = d.grid_n as i32;
+            let cols = d.grid_cols.max(1);
+            let page = cols * (d.grid_rect.h / d.grid_row_h.max(1)).max(1);
+            let s = d.sel as i32;
+            let to = match sym {
+                K_LEFT => s - 1,
+                K_RIGHT => s + 1,
+                K_UP => s - cols,
+                K_DOWN => s + cols,
+                K_PRIOR => s - page,
+                K_NEXT => s + page,
+                K_HOME => 0,
+                _ => n - 1,
+            };
+            d.sel = to.clamp(0, (n - 1).max(0)) as usize;
+            grid_visible(d);
+        }
+        e.dirty_draw = true;
+        return Request::None;
+    }
+    if grid_kind && (sym == K_RETURN || sym == K_KP_ENTER) {
+        let Some(d) = e.dialog.as_ref() else {
+            return Request::None;
+        };
+        if d.grid_n == 0 {
+            return Request::None;
+        }
+        let base = if matches!(kind, Some(Kind::Overview)) {
+            1000
+        } else {
+            100
+        };
+        let code = base + d.sel as u16;
+        return button(e, x, code);
+    }
     if let Some(Kind::TextEditor { .. }) = kind {
         let ctrl = state & x::CTRL != 0;
         if ctrl && matches!(sym, 0x62 | 0x42 | 0x69 | 0x49 | 0x30) {
@@ -1337,6 +1402,19 @@ pub fn key(e: &mut Editor, x: &mut X, sym: u32, state: u16, ch: Option<char>) ->
         }
     }
     Request::None
+}
+
+/// Scroll a grid so its selected cell is in view.
+fn grid_visible(d: &mut Dialog) {
+    let rh = d.grid_row_h.max(1);
+    let top = (d.sel as i32 / d.grid_cols.max(1)) * rh;
+    let bottom = top + rh - 8;
+    if top < d.scroll {
+        d.scroll = top;
+    } else if bottom > d.scroll + d.grid_rect.h {
+        d.scroll = bottom - d.grid_rect.h;
+    }
+    d.scroll = d.scroll.clamp(0, d.grid_room);
 }
 
 fn ensure_visible(d: &mut Dialog) {
@@ -2464,6 +2542,20 @@ pub fn draw(e: &mut Editor, d: &mut Dialog) {
             Row::Grid(cols, ch2, cells) => {
                 let gw = (inner_w - (cols - 1) * 8) / cols;
                 let area = Rect::new(x0, y, inner_w, h);
+                // The scroll area goes under the cells: hits are searched
+                // from the last one recorded, so recorded after the cells
+                // it would take every click (the cells did nothing).
+                e.hits.push((area, Hit::DListArea));
+                let rows_n = (cells.len() as i32 + cols - 1) / cols;
+                d.grid_rect = area;
+                d.grid_row_h = ch2 + 8;
+                d.grid_cols = *cols;
+                d.grid_n = cells.len();
+                d.grid_room = (rows_n * (ch2 + 8) - 8 - h).max(0);
+                d.scroll = d.scroll.clamp(0, d.grid_room);
+                if d.sel >= cells.len() {
+                    d.sel = cells.len().saturating_sub(1);
+                }
                 e.cv.push_clip_rect(area);
                 for (i, (a, b, code)) in cells.iter().enumerate() {
                     let cx = x0 + (i as i32 % cols) * (gw + 8);
@@ -2473,8 +2565,14 @@ pub fn draw(e: &mut Editor, d: &mut Dialog) {
                         continue;
                     }
                     let hv = e_hover(e, Hit::D(*code));
-                    e.cv.fill(rr, if hv { c.button_hover } else { c.button });
+                    let on = i == d.sel;
+                    e.cv.fill(rr, if hv || on { c.button_hover } else { c.button });
                     e.cv.frame(rr, if hv { c.muted } else { c.border_strong });
+                    if on {
+                        // The keyboard selection, clear in every theme.
+                        e.cv.frame(rr, c.fg);
+                        e.cv.frame(rr.inset(1), c.fg);
+                    }
                     let fb = e.f.semi.clone();
                     let fs = e.f.sans.clone();
                     ui::text_in(
@@ -2500,7 +2598,6 @@ pub fn draw(e: &mut Editor, d: &mut Dialog) {
                     e.hits.push((rr.intersect(&area), Hit::D(*code)));
                 }
                 e.cv.pop_clip_rect();
-                e.hits.push((area, Hit::DListArea));
             }
             Row::List(_) => {
                 let lr = Rect::new(x0, y, inner_w, h);
@@ -2559,6 +2656,23 @@ pub fn draw(e: &mut Editor, d: &mut Dialog) {
         y += h + 8;
     }
     e.cv.pop_clip_rect();
+}
+
+/// Test hook (NIRUPRES_HITLOG): the dialog's buttons and cells where they
+/// are drawn, with the hit the pointer gets at each centre.
+pub fn log_hits(e: &Editor) {
+    let mut s = String::from("nirupres: dialog-frame\n");
+    for (r, h) in &e.hits {
+        if let Hit::D(code) = h {
+            let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+            let wins = e.hit_at(cx, cy) == Some(*h);
+            s += &format!(
+                "nirupres: dhit {code} {} {} {} {} {}\n",
+                r.x, r.y, r.w, r.h, wins as u8
+            );
+        }
+    }
+    eprint!("{s}");
 }
 
 fn e_hover(e: &Editor, h: Hit) -> bool {

@@ -28,3 +28,4 @@ jobs:
       - run: cargo build --release --locked
       - run: ./target/release/nirupres --self-test-fit
       - run: sh tests/xvfb.sh target/release/nirupres
+      - run: sh tests/dialog_grid.sh target/release/nirupres

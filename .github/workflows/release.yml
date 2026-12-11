@@ -28,6 +28,7 @@ jobs:
           if ldd $B 2>&1 | grep -q '=>'; then echo "::error::nirupres is dynamically linked"; exit 1; fi
           $B --self-test-fit
           sh tests/xvfb.sh $B
+          sh tests/dialog_grid.sh $B
       - name: Collect assets
         run: |
           mkdir -p dist

@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.1.1: Choosing a layout works again
+
+- **Clicking a layout adds the slide.** In the Choose layout dialog (`+ SLIDE`,
+  `Ctrl+Enter`) a click on a layout did nothing. The grid's scroll area was
+  registered on top of its cells, so it took every click (and the hover). The
+  Presentation overview grid had the same flaw: clicking a slide did not go
+  to it. Both now act on the cell under the pointer, and the mouse wheel
+  still scrolls the grid over a cell.
+- **Keyboard selection in both grids:** the arrow keys, `Page Up`/`Page Down`
+  and `Home`/`End` move a highlighted cell (scrolled into view in a small
+  window) and `Enter` chooses it. The overview starts on the current slide.
+- **No more ignored clicks or keys after a redraw.** Events that arrived while
+  NIRUPRES waited for the X server during drawing could wait in a queue until
+  the next event, so a click or a key sometimes seemed to do nothing until
+  the mouse moved. They are now handled at once.
+- A regression test (`tests/dialog_grid.sh`) clicks the first, a middle and
+  the last layout, also after scrolling, uses the keyboard, and checks the
+  slides that were added, at window sizes from 700x420 to 2880x1800 and UI
+  font sizes 12 to 17.
+
 ## 3.1.0: Talk mode records only the slides
 
 - **Your notes are never in the recording.** Talk mode used to record the

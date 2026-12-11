@@ -121,7 +121,7 @@ Editor keys:
 |---|---|
 | `Ctrl+N` / `Ctrl+O` | New / open |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / save as |
-| `Ctrl+Enter` | Add slide |
+| `Ctrl+Enter` | Add slide: click a layout, or choose one with the arrow keys and `Enter` |
 | `Ctrl+D` / `Ctrl+Shift+D` | Duplicate slide / new slide with the same layout |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste slides |
 | `Alt+Up` / `Alt+Down` | Move the current slide |

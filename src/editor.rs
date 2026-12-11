@@ -1164,6 +1164,9 @@ impl Editor {
             let mut d = d;
             dialogs::draw(self, &mut d);
             self.dialog = Some(d);
+            if std::env::var_os("NIRUPRES_HITLOG").is_some() {
+                dialogs::log_hits(self);
+            }
         }
         if let Some(p) = &self.popup {
             self.cv.reset_clip();
@@ -2512,7 +2515,7 @@ impl Editor {
 
     // ----------------------------------------------------------- events
 
-    fn hit_at(&self, x: i32, y: i32) -> Option<Hit> {
+    pub(crate) fn hit_at(&self, x: i32, y: i32) -> Option<Hit> {
         if let Some(p) = &self.popup {
             if p.rect.contains(x, y) {
                 return Some(Hit::Popup);
@@ -2884,6 +2887,15 @@ impl Editor {
         }
         match self.hit_at(mx, my) {
             Some(Hit::DList(_)) | Some(Hit::DListArea) => dialogs::wheel(self, d),
+            // A grid cell lies over its scroll area.
+            Some(Hit::D(_))
+                if self
+                    .hits
+                    .iter()
+                    .any(|(r, h)| *h == Hit::DListArea && r.contains(mx, my)) =>
+            {
+                dialogs::wheel(self, d)
+            }
             Some(Hit::Field(id)) if id.multiline() => {
                 let e = self.edit_mut(id);
                 e.scroll = (e.scroll + d as f32 * 40.0).max(0.0);
